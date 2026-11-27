@@ -121,23 +121,7 @@
       font-size: 11px;
       color: var(--text-muted);
       margin: 1px 0 0;
-      display: flex;
-      align-items: center;
-      gap: 5px;
     }
-
-    .sync-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: #94a3b8;
-      display: inline-block;
-      flex-shrink: 0;
-    }
-
-    .sync-dot.synced { background: #059669; }
-    .sync-dot.syncing { background: #d97706; }
-    .sync-dot.error { background: #e11d48; }
 
     .header-actions {
       display: flex;
@@ -1072,10 +1056,7 @@
           </div>
           <div style="min-width:0;">
             <h1 class="brand-title">Rozpočet Skořepovi</h1>
-            <p class="brand-sub">
-              <span id="syncDot" class="sync-dot syncing"></span>
-              <span id="syncStatusText">Připojuji k Firebase...</span>
-            </p>
+            <p id="syncStatusSub" class="brand-sub">Rodinný rozpočet • Firebase sync</p>
           </div>
         </div>
 
@@ -1385,11 +1366,13 @@
           <input type="hidden" id="editExpenseId" value="">
           <input type="hidden" id="expCategoryId" value="cat-food">
 
+          <!-- 1. Category Tiles -->
           <div class="field-group">
             <label class="field-label">1. Kategorie výdaje *</label>
             <div id="expCategoryGrid" class="cat-grid"></div>
           </div>
 
+          <!-- 2. Favorite Shops -->
           <div class="field-group">
             <div style="display:flex; align-items:center; justify-content:space-between;">
               <label class="field-label">2. Oblíbené obchody (kliknutím vyberete / zrušíte)</label>
@@ -1405,6 +1388,7 @@
             <div id="favoriteShopsGrid" class="shops-wrap"></div>
           </div>
 
+          <!-- 3. Shop / Description (Optional) -->
           <div class="field-group">
             <label class="field-label">3. Obchod / popis <span style="font-weight:400; color:var(--text-light);">(nepovinné – prázdné = název kategorie)</span></label>
             <div class="input-clear-wrap">
@@ -1413,21 +1397,25 @@
             </div>
           </div>
 
+          <!-- 4. Amount -->
           <div class="field-group">
             <label class="field-label">4. Částka (Kč) *</label>
             <input type="number" id="expAmount" class="form-input" style="font-weight:800; font-size:16px;" required min="1" step="1" placeholder="např. 1228">
           </div>
 
+          <!-- 5. Date -->
           <div class="field-group">
             <label class="field-label">5. Datum</label>
             <input type="date" id="expDate" class="form-input">
           </div>
 
+          <!-- 6. Note / Tag -->
           <div class="field-group">
             <label class="field-label">6. Poznámka / štítek</label>
             <input type="text" id="expNote" class="form-input" placeholder="např. #vánoce">
           </div>
 
+          <!-- 7. Receipt Box -->
           <div class="field-group">
             <label class="field-label">7. Fotka účtenky (trvale se uloží k nákupu)</label>
             <div id="receiptDropBox" class="receipt-box">
@@ -1612,35 +1600,47 @@
   <div id="toast" class="toast">Uloženo</div>
 
   <script type="module">
-    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js';
-    import { getFirestore, doc, getDoc, setDoc, onSnapshot } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js';
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+    import {
+      getFirestore,
+      doc,
+      getDoc,
+      setDoc,
+      onSnapshot
+    } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
-    // ==================== NASTAVENÍ FIREBASE (PROJEKT: rozpocet-skorepovi) ====================
+    // ==================== FIREBASE KONFIGURACE ====================
+    // Doplň sem své klíče z Firebase Console -> Project settings -> Your apps
     const FIREBASE_CONFIG = {
-      apiKey: "AIzaSyBoSIJ1KPhbipjTkV7Muk_CNLvz9BuNXCA",
-      authDomain: "rozpocet-skorepovi.firebaseapp.com",
-      projectId: "rozpocet-skorepovi",
-      storageBucket: "rozpocet-skorepovi.firebasestorage.app",
-      messagingSenderId: "1094435884750",
-      appId: "1:1094435884750:web:db206c437941c3068e0a9f"
+      apiKey: 'DOPLN_API_KEY',
+      authDomain: 'DOPLN_PROJECT_ID.firebaseapp.com',
+      projectId: 'DOPLN_PROJECT_ID',
+      storageBucket: 'DOPLN_PROJECT_ID.firebasestorage.app',
+      messagingSenderId: 'DOPLN_SENDER_ID',
+      appId: 'DOPLN_APP_ID'
     };
 
-    const FIRESTORE_DOC_PATH = ['budgets', 'skorepovi_hlavni'];
+    const FIRESTORE_COLLECTION = 'rozpocet_skorepovi';
+    const FIRESTORE_DOC_ID = 'hlavni';
+    const STORAGE_KEY = 'rozpocet_skorepovi_v5';
 
-    function isFirebaseConfigured(cfg) {
-      return Boolean(cfg && cfg.apiKey && !cfg.apiKey.startsWith('DOPLŇTE_') && cfg.projectId && !cfg.projectId.startsWith('DOPLŇTE_'));
-    }
+    const isFirebaseConfigured =
+      FIREBASE_CONFIG.apiKey &&
+      !FIREBASE_CONFIG.apiKey.startsWith('DOPLN_') &&
+      FIREBASE_CONFIG.projectId &&
+      !FIREBASE_CONFIG.projectId.startsWith('DOPLN_');
 
-    function setSyncStatus(mode, label) {
-      const dot = document.getElementById('syncDot');
-      const txt = document.getElementById('syncStatusText');
-      if (dot) dot.className = 'sync-dot ' + mode;
-      if (txt) txt.textContent = label;
+    let db = null;
+    let budgetDocRef = null;
+    let isRemoteUpdating = false;
+
+    if (isFirebaseConfigured) {
+      const fbApp = initializeApp(FIREBASE_CONFIG);
+      db = getFirestore(fbApp);
+      budgetDocRef = doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_ID);
     }
 
     // ==================== KONSTANTY A DATA Z EXCELU ====================
-    const STORAGE_KEY = 'rozpocet_skorepovi_v5';
-
     const CZECH_MONTHS = {
       '01': 'Leden', '02': 'Únor', '03': 'Březen', '04': 'Duben',
       '05': 'Květen', '06': 'Červen', '07': 'Červenec', '08': 'Srpen',
@@ -1652,7 +1652,7 @@
         'cat-food': `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>`,
         'cat-fuel': `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 22h12"/><path d="M4 9h10"/><path d="M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18"/><path d="M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 2 2h0a2 2 0 0 0 2-2V9.83a2 2 0 0 0-.59-1.42L18 5"/></svg>`,
         'cat-rest': `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>`,
-        'cat-clothes': `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a1 1 0 0 0-1.34-2.23z"/></svg>`,
+        'cat-clothes': `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg>`,
         'cat-cafe': `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><line x1="6" x2="6" y1="2" y2="4"/><line x1="10" x2="10" y1="2" y2="4"/><line x1="14" x2="14" y1="2" y2="4"/></svg>`,
         'cat-school': `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>`,
         'cat-cigs': `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 12H2v4h16"/><path d="M22 12v4"/><path d="M7 12v4"/><path d="M18 8c0-2.5-2-2.5-2-5"/><path d="M22 8c0-2.5-2-2.5-2-5"/></svg>`,
@@ -2119,8 +2119,8 @@
         '2027-03': {
           id: '2027-03', label: 'Březen 2027', carryPlanned: -779, carryActual: 0,
           incomes: [{ id: 'i1', name: 'Já', plan: 0, actual: 0 }, { id: 'i2', name: 'Manželka', plan: 0, actual: 0 }],
-          subscriptions: makeBaseSubs(false), fixed: [],
-          categories: makeBaseCategories(3000), expenses: []
+          subscriptions: makeBaseSubs(false),
+          fixed: [], categories: makeBaseCategories(3000), expenses: []
         },
         '2027-04': {
           id: '2027-04', label: 'Duben 2027', carryPlanned: 0, carryActual: 0,
@@ -2132,14 +2132,14 @@
         '2027-05': {
           id: '2027-05', label: 'Květen 2027', carryPlanned: -5366, carryActual: 0,
           incomes: [{ id: 'i1', name: 'Já', plan: 0, actual: 0 }, { id: 'i2', name: 'Manželka', plan: 0, actual: 0 }],
-          subscriptions: makeBaseSubs(false), fixed: [],
-          categories: makeBaseCategories(3000), expenses: []
+          subscriptions: makeBaseSubs(false),
+          fixed: [], categories: makeBaseCategories(3000), expenses: []
         }
       }
     };
 
-    // ==================== STAV APLIKACE A FIREBASE ====================
-    let state = loadState();
+    // ==================== STAV APLIKACE ====================
+    let state = loadLocalState();
     let activeTab = 'overview';
     let selectedExpCategory = 'all';
     let onlyWithReceipt = false;
@@ -2147,21 +2147,25 @@
     let currentReceiptDataUrl = '';
     let toastTimer = null;
 
-    let db = null;
-    let budgetDocRef = null;
-    let suppressNextSnapshot = false;
+    function normalizeState(parsed) {
+      if (!parsed || !parsed.months || Object.keys(parsed.months).length === 0) {
+        return JSON.parse(JSON.stringify(EXCEL_INITIAL_STATE));
+      }
+      if (!parsed.favoriteShops) {
+        parsed.favoriteShops = JSON.parse(JSON.stringify(DEFAULT_FAVORITE_SHOPS));
+      }
+      if (!parsed.currentMonthId || !parsed.months[parsed.currentMonthId]) {
+        const keys = Object.keys(parsed.months).sort();
+        parsed.currentMonthId = keys[0];
+      }
+      return parsed;
+    }
 
-    function loadState() {
+    function loadLocalState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && parsed.months && Object.keys(parsed.months).length > 0) {
-            if (!parsed.favoriteShops) {
-              parsed.favoriteShops = JSON.parse(JSON.stringify(DEFAULT_FAVORITE_SHOPS));
-            }
-            return parsed;
-          }
+          return normalizeState(JSON.parse(raw));
         }
       } catch (err) {
         console.error('Chyba při načítání localStorage:', err);
@@ -2169,86 +2173,83 @@
       return JSON.parse(JSON.stringify(EXCEL_INITIAL_STATE));
     }
 
-    function saveState() {
+    function setSyncStatus(text) {
+      const el = document.getElementById('syncStatusSub');
+      if (el) el.textContent = text;
+    }
+
+    async function saveState() {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       } catch (err) {
         console.error('Chyba při ukládání do localStorage:', err);
-        showToast('Úložiště je plné — zkuste odstranit starší fotky účtenek');
+        showToast('Lokální úložiště je plné — zkuste odstranit starší fotky účtenek');
       }
 
-      if (budgetDocRef) {
-        setSyncStatus('syncing', 'Ukládám do Firebase...');
-        suppressNextSnapshot = true;
-        const payload = {
-          state: JSON.parse(JSON.stringify(state)),
-          updatedAt: Date.now()
-        };
-        setDoc(budgetDocRef, payload)
-          .then(() => {
-            setSyncStatus('synced', 'Synchronizováno (Firebase)');
-          })
-          .catch((err) => {
-            suppressNextSnapshot = false;
-            console.error('Chyba zápisu do Firestore:', err);
-            setSyncStatus('error', 'Chyba zápisu do Firebase (zkontrolujte Rules)');
-            showToast('Uloženo lokálně, ale zápis do Firebase selhal');
-          });
+      if (!isFirebaseConfigured || !budgetDocRef || isRemoteUpdating) {
+        return true;
       }
-      return true;
+
+      try {
+        setSyncStatus('Rodinný rozpočet • Ukládám do Firebase...');
+        await setDoc(budgetDocRef, {
+          updatedAt: Date.now(),
+          favoriteShops: state.favoriteShops,
+          months: state.months
+        }, { merge: false });
+        setSyncStatus('Rodinný rozpočet • Synchronizováno s Firebase');
+        return true;
+      } catch (err) {
+        console.error('Chyba při zápisu do Firebase:', err);
+        setSyncStatus('Rodinný rozpočet • Chyba zápisu do Firebase');
+        showToast('Uloženo v telefonu, ale zápis do Firebase selhal');
+        return false;
+      }
     }
 
     async function initFirebaseSync() {
-      if (!isFirebaseConfigured(FIREBASE_CONFIG)) {
-        setSyncStatus('', 'Lokální režim (doplňte Firebase config)');
+      if (!isFirebaseConfigured || !budgetDocRef) {
+        setSyncStatus('Rodinný rozpočet • Pouze lokální uložení (doplň FIREBASE_CONFIG)');
         return;
       }
 
       try {
-        const app = initializeApp(FIREBASE_CONFIG);
-        db = getFirestore(app);
-        budgetDocRef = doc(db, FIRESTORE_DOC_PATH[0], FIRESTORE_DOC_PATH[1]);
-        setSyncStatus('syncing', 'Připojuji k Firebase...');
-
         const snap = await getDoc(budgetDocRef);
-        if (snap.exists() && snap.data()?.state?.months) {
-          state = snap.data().state;
-          if (!state.favoriteShops) {
-            state.favoriteShops = JSON.parse(JSON.stringify(DEFAULT_FAVORITE_SHOPS));
-          }
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-          renderAll();
-        } else {
-          suppressNextSnapshot = true;
+        if (!snap.exists()) {
           await setDoc(budgetDocRef, {
-            state: JSON.parse(JSON.stringify(state)),
-            updatedAt: Date.now()
+            updatedAt: Date.now(),
+            favoriteShops: state.favoriteShops,
+            months: state.months
           });
         }
-
-        setSyncStatus('synced', 'Synchronizováno (Firebase)');
-
-        onSnapshot(budgetDocRef, (docSnap) => {
-          if (!docSnap.exists() || !docSnap.data()?.state?.months) return;
-          if (suppressNextSnapshot) {
-            suppressNextSnapshot = false;
-            return;
-          }
-          state = docSnap.data().state;
-          if (!state.favoriteShops) {
-            state.favoriteShops = JSON.parse(JSON.stringify(DEFAULT_FAVORITE_SHOPS));
-          }
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-          setSyncStatus('synced', 'Synchronizováno (Firebase)');
-          renderAll();
-        }, (err) => {
-          console.error('Chyba živé synchronizace Firestore:', err);
-          setSyncStatus('error', 'Chyba synchronizace Firebase');
-        });
       } catch (err) {
-        console.error('Chyba inicializace Firebase:', err);
-        setSyncStatus('error', 'Nepodařilo se připojit k Firebase');
+        console.error('Chyba při inicializaci dokumentu ve Firestore:', err);
+        setSyncStatus('Rodinný rozpočet • Nelze se připojit k Firebase');
       }
+
+      onSnapshot(budgetDocRef, (snapshot) => {
+        if (!snapshot.exists()) return;
+        const remoteData = snapshot.data();
+        if (!remoteData || !remoteData.months) return;
+
+        isRemoteUpdating = true;
+        try {
+          const keepMonthId = state.currentMonthId;
+          state = normalizeState({
+            currentMonthId: keepMonthId,
+            favoriteShops: remoteData.favoriteShops || state.favoriteShops,
+            months: remoteData.months
+          });
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          setSyncStatus('Rodinný rozpočet • Živá synchronizace aktivní');
+          renderAll();
+        } finally {
+          isRemoteUpdating = false;
+        }
+      }, (err) => {
+        console.error('Chyba živého odběru Firebase:', err);
+        setSyncStatus('Rodinný rozpočet • Výpadek synchronizace');
+      });
     }
 
     function getMonth() {
@@ -2301,9 +2302,13 @@
     // ==================== VÝPOČTY MĚSÍCE ====================
     function getEffectiveCarry(mo, sortedIds) {
       const idx = sortedIds.indexOf(mo.id);
-      if (idx <= 0) return Number(mo.carryActual || 0);
+      if (idx <= 0) {
+        return Number(mo.carryActual || 0);
+      }
       const prevMo = state.months[sortedIds[idx - 1]];
-      if (!prevMo) return Number(mo.carryActual || 0);
+      if (!prevMo) {
+        return Number(mo.carryActual || 0);
+      }
       return calcMonthStats(prevMo, sortedIds).finalBalance;
     }
 
@@ -2328,9 +2333,19 @@
       const finalBalance = carryActual + monthDelta;
 
       return {
-        carryActual, incomePlan, incomeActual, subsPlan, subsPaid,
-        fixedPlan, fixedPaid, catLimitsTotal, everydayActual,
-        totalPlanExpense, totalActualExpense, monthDelta, finalBalance
+        carryActual,
+        incomePlan,
+        incomeActual,
+        subsPlan,
+        subsPaid,
+        fixedPlan,
+        fixedPaid,
+        catLimitsTotal,
+        everydayActual,
+        totalPlanExpense,
+        totalActualExpense,
+        monthDelta,
+        finalBalance
       };
     }
 
@@ -2358,7 +2373,7 @@
       state.currentMonthId = id;
       selectedExpCategory = 'all';
       onlyWithReceipt = false;
-      saveState();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       if (activeTab === 'yearly') {
         switchTab('overview');
       } else {
@@ -2602,17 +2617,23 @@
       }).join('');
     }
 
-    function toggleItemPaid(type, id, isPaid) {
+    async function toggleItemPaid(type, id, isPaid) {
       const mo = getMonth();
       const arr = type === 'subscription' ? mo.subscriptions : mo.fixed;
       const item = arr.find(x => x.id === id);
       if (!item) return;
 
       item.paid = isPaid;
-      item.actual = isPaid ? (!item.actual || Number(item.actual) === 0 ? Number(item.plan || 0) : Number(item.actual)) : 0;
+      if (isPaid) {
+        if (!item.actual || Number(item.actual) === 0) {
+          item.actual = Number(item.plan || 0);
+        }
+      } else {
+        item.actual = 0;
+      }
 
-      saveState();
       renderAll();
+      await saveState();
       showToast(isPaid ? `Zaplaceno: ${item.name}` : `Odškrtnuto: ${item.name}`);
     }
 
@@ -2627,9 +2648,14 @@
 
     function renderYearlyTab() {
       const allIds = Object.keys(state.months).sort();
-      const filteredIds = allIds.filter(id => selectedYearlyFilter === 'all' || id.startsWith(selectedYearlyFilter + '-'));
+      const filteredIds = allIds.filter(id => {
+        if (selectedYearlyFilter === 'all') return true;
+        return id.startsWith(selectedYearlyFilter + '-');
+      });
 
-      let totInc = 0, totExp = 0, activeMonthsCount = 0;
+      let totInc = 0;
+      let totExp = 0;
+      let activeMonthsCount = 0;
       const catTotals = {};
 
       const rowsData = filteredIds.map(id => {
@@ -2637,7 +2663,9 @@
         const st = calcMonthStats(mo);
         totInc += st.incomeActual;
         totExp += st.totalActualExpense;
-        if (st.totalActualExpense > 0 || st.incomeActual > 0) activeMonthsCount++;
+        if (st.totalActualExpense > 0 || st.incomeActual > 0) {
+          activeMonthsCount++;
+        }
 
         mo.expenses.forEach(e => {
           const catObj = mo.categories.find(c => c.id === e.categoryId);
@@ -2813,7 +2841,7 @@
       document.getElementById('addCustomShopBox').classList.toggle('hidden');
     }
 
-    function addCustomShop() {
+    async function addCustomShop() {
       const nameInput = document.getElementById('newShopName');
       const name = nameInput.value.trim();
       const categoryId = document.getElementById('newShopCat').value;
@@ -2821,10 +2849,10 @@
 
       const newShop = { id: 'shop-' + Date.now(), name, categoryId };
       state.favoriteShops.push(newShop);
-      saveState();
       nameInput.value = '';
       document.getElementById('addCustomShopBox').classList.add('hidden');
       selectFavoriteShop(newShop.id);
+      await saveState();
       showToast(`Obchod "${name}" přidán`);
     }
 
@@ -2858,7 +2886,9 @@
     function openReceiptLightboxById(expenseId) {
       const mo = getMonth();
       const exp = mo.expenses.find(e => e.id === expenseId);
-      if (exp && exp.receiptImage) openReceiptLightbox(exp.receiptImage);
+      if (exp && exp.receiptImage) {
+        openReceiptLightbox(exp.receiptImage);
+      }
     }
 
     function compressReceiptImage(file, maxWidth = 900, quality = 0.7) {
@@ -2869,7 +2899,8 @@
           const img = new Image();
           img.onerror = () => reject(new Error('Neplatný obrázek'));
           img.onload = () => {
-            let w = img.width, h = img.height;
+            let w = img.width;
+            let h = img.height;
             if (w > maxWidth) {
               h = Math.round((h * maxWidth) / w);
               w = maxWidth;
@@ -2892,6 +2923,7 @@
     async function handleReceiptUpload(event) {
       const file = event.target.files[0];
       if (!file) return;
+
       try {
         const compressed = await compressReceiptImage(file, 900, 0.7);
         setReceiptPreview(compressed, 'Fotka účtenky přiložena — kliknutím zvětšíte');
@@ -2955,7 +2987,7 @@
       document.getElementById('expenseModal').classList.remove('hidden');
     }
 
-    function saveExpense(e) {
+    async function saveExpense(e) {
       e.preventDefault();
       const mo = getMonth();
       const editId = document.getElementById('editExpenseId').value;
@@ -2967,7 +2999,7 @@
         id: editId || ('exp-' + Date.now()),
         title: rawTitle || (catObj ? catObj.name : 'Výdaj'),
         amount: Number(document.getElementById('expAmount').value),
-        categoryId,
+        categoryId: categoryId,
         date: document.getElementById('expDate').value,
         note: document.getElementById('expNote').value.trim(),
         receiptImage: currentReceiptDataUrl || ''
@@ -2980,21 +3012,20 @@
         mo.expenses.unshift(item);
       }
 
-      if (saveState()) {
-        closeModal('expenseModal');
-        renderAll();
-        showToast(editId ? 'Výdaj upraven' : 'Výdaj uložen');
-      }
+      closeModal('expenseModal');
+      renderAll();
+      await saveState();
+      showToast(editId ? 'Výdaj upraven a synchronizován' : (item.receiptImage ? 'Výdaj i s účtenkou uložen' : 'Výdaj uložen a sdílen'));
     }
 
-    function deleteCurrentExpense() {
+    async function deleteCurrentExpense() {
       const editId = document.getElementById('editExpenseId').value;
       if (!editId) return;
       const mo = getMonth();
       mo.expenses = mo.expenses.filter(x => x.id !== editId);
-      saveState();
       closeModal('expenseModal');
       renderAll();
+      await saveState();
       showToast('Výdaj odstraněn');
     }
 
@@ -3003,7 +3034,7 @@
       document.getElementById('addMonthModal').classList.remove('hidden');
     }
 
-    function createNewMonth(e) {
+    async function createNewMonth(e) {
       e.preventDefault();
       const num = document.getElementById('newMonthNum').value;
       const year = document.getElementById('newMonthYear').value;
@@ -3011,9 +3042,9 @@
 
       if (state.months[newId]) {
         state.currentMonthId = newId;
-        saveState();
         closeModal('addMonthModal');
         renderAll();
+        await saveState();
         showToast(`Měsíc ${CZECH_MONTHS[num]} ${year} už existuje`);
         return;
       }
@@ -3043,9 +3074,9 @@
       };
 
       state.currentMonthId = newId;
-      saveState();
       closeModal('addMonthModal');
       renderAll();
+      await saveState();
       showToast(`Vytvořen měsíc ${CZECH_MONTHS[num]} ${year}`);
     }
 
@@ -3110,7 +3141,7 @@
       document.getElementById('genericModal').classList.remove('hidden');
     }
 
-    function saveGenericItem(e) {
+    async function saveGenericItem(e) {
       e.preventDefault();
       const mo = getMonth();
       const type = document.getElementById('genType').value;
@@ -3157,13 +3188,13 @@
         }
       }
 
-      saveState();
       closeModal('genericModal');
       renderAll();
-      showToast('Uloženo');
+      await saveState();
+      showToast('Uloženo a synchronizováno');
     }
 
-    function deleteCurrentGeneric() {
+    async function deleteCurrentGeneric() {
       const mo = getMonth();
       const type = document.getElementById('genType').value;
       const id = document.getElementById('genId').value;
@@ -3174,9 +3205,9 @@
       if (type === 'fixed') mo.fixed = mo.fixed.filter(x => x.id !== id);
       if (type === 'category') mo.categories = mo.categories.filter(x => x.id !== id);
 
-      saveState();
       closeModal('genericModal');
       renderAll();
+      await saveState();
       showToast('Položka smazána');
     }
 
@@ -3188,7 +3219,7 @@
       document.getElementById('carryModal').classList.remove('hidden');
     }
 
-    function saveCarry() {
+    async function saveCarry() {
       const mo = getMonth();
       const sortedIds = Object.keys(state.months).sort();
       const idx = sortedIds.indexOf(mo.id);
@@ -3203,9 +3234,9 @@
         prevMo.carryActual = Number(prevMo.carryActual || 0) + diff;
       }
 
-      saveState();
       closeModal('carryModal');
       renderAll();
+      await saveState();
       showToast('Převod uložen');
     }
 
@@ -3216,13 +3247,17 @@
         const mo = state.months[id];
         const st = calcMonthStats(mo, ids);
         rows.push([
-          `"${mo.label}"`, st.carryActual, st.incomeActual,
-          st.subsPaid + st.fixedPaid, st.everydayActual,
-          st.totalActualExpense, st.monthDelta, st.finalBalance
+          `"${mo.label}"`,
+          st.carryActual,
+          st.incomeActual,
+          st.subsPaid + st.fixedPaid,
+          st.everydayActual,
+          st.totalActualExpense,
+          st.monthDelta,
+          st.finalBalance
         ]);
       });
-      const csv = '﻿' + rows.map(r => r.join(';')).join('
-');
+      const csv = '\uFEFF' + rows.map(r => r.join(';')).join('\n');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
       a.download = 'Rozpocet_Skorepovi_Prehled.csv';
@@ -3230,42 +3265,44 @@
       showToast('CSV přehled stažen');
     }
 
-    // ==================== GLOBÁLNÍ PROPOJENÍ PRO HTML HANDLERY ====================
+    // ==================== ZPŘÍSTUPNĚNÍ PRO INLINE HANDLERY ====================
     Object.assign(window, {
       openExpenseModal,
       openEditExpense,
       saveExpense,
       deleteCurrentExpense,
+      selectMonth,
+      switchTab,
       openAddMonthModal,
       createNewMonth,
       openGenericModal,
       saveGenericItem,
       deleteCurrentGeneric,
-      openCarryModal,
-      saveCarry,
-      closeModal,
-      switchTab,
-      selectMonth,
-      setExpenseFilter,
-      renderExpensesTab,
       toggleItemPaid,
       setYearlyFilter,
+      openCarryModal,
+      saveCarry,
       exportCSV,
+      closeModal,
+      toggleAddShopBox,
+      addCustomShop,
       selectExpenseCategory,
       selectFavoriteShop,
       clearSelectedShop,
       onExpTitleInput,
-      toggleAddShopBox,
-      addCustomShop,
+      handleReceiptUpload,
       resetReceiptBox,
       openReceiptLightbox,
       openReceiptLightboxById,
-      handleReceiptUpload
+      setExpenseFilter,
+      renderExpensesTab
     });
 
     // ==================== START ====================
-    renderAll();
-    initFirebaseSync();
+    document.addEventListener('DOMContentLoaded', () => {
+      renderAll();
+      initFirebaseSync();
+    });
   </script>
 </body>
 </html>

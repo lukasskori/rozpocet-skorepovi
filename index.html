@@ -1056,7 +1056,7 @@
           </div>
           <div style="min-width:0;">
             <h1 class="brand-title">Rozpočet Skořepovi</h1>
-            <p id="syncStatusSub" class="brand-sub">Rodinný rozpočet • Firebase sync</p>
+            <p id="syncStatusSub" class="brand-sub">Rodinný rozpočet • Připojuji se k Firebase...</p>
           </div>
         </div>
 
@@ -1610,35 +1610,24 @@
     } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
     // ==================== FIREBASE KONFIGURACE ====================
-    // Doplň sem své klíče z Firebase Console -> Project settings -> Your apps
     const FIREBASE_CONFIG = {
-      apiKey: 'DOPLN_API_KEY',
-      authDomain: 'DOPLN_PROJECT_ID.firebaseapp.com',
-      projectId: 'DOPLN_PROJECT_ID',
-      storageBucket: 'DOPLN_PROJECT_ID.firebasestorage.app',
-      messagingSenderId: 'DOPLN_SENDER_ID',
-      appId: 'DOPLN_APP_ID'
+      apiKey: "AIzaSyBoSIJ1KPhbipjTkV7Muk_CNlvz9BuNXCA",
+      authDomain: "rozpocet-skorepovi.firebaseapp.com",
+      projectId: "rozpocet-skorepovi",
+      storageBucket: "rozpocet-skorepovi.firebasestorage.app",
+      messagingSenderId: "1094435884750",
+      appId: "1:1094435884750:web:db206c437941c3068e0a9f",
+      measurementId: "G-FS51H4ZNZX"
     };
 
     const FIRESTORE_COLLECTION = 'rozpocet_skorepovi';
     const FIRESTORE_DOC_ID = 'hlavni';
     const STORAGE_KEY = 'rozpocet_skorepovi_v5';
 
-    const isFirebaseConfigured =
-      FIREBASE_CONFIG.apiKey &&
-      !FIREBASE_CONFIG.apiKey.startsWith('DOPLN_') &&
-      FIREBASE_CONFIG.projectId &&
-      !FIREBASE_CONFIG.projectId.startsWith('DOPLN_');
-
-    let db = null;
-    let budgetDocRef = null;
+    const fbApp = initializeApp(FIREBASE_CONFIG);
+    const db = getFirestore(fbApp);
+    const budgetDocRef = doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_ID);
     let isRemoteUpdating = false;
-
-    if (isFirebaseConfigured) {
-      const fbApp = initializeApp(FIREBASE_CONFIG);
-      db = getFirestore(fbApp);
-      budgetDocRef = doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_ID);
-    }
 
     // ==================== KONSTANTY A DATA Z EXCELU ====================
     const CZECH_MONTHS = {
@@ -2186,7 +2175,7 @@
         showToast('Lokální úložiště je plné — zkuste odstranit starší fotky účtenek');
       }
 
-      if (!isFirebaseConfigured || !budgetDocRef || isRemoteUpdating) {
+      if (isRemoteUpdating) {
         return true;
       }
 
@@ -2208,11 +2197,6 @@
     }
 
     async function initFirebaseSync() {
-      if (!isFirebaseConfigured || !budgetDocRef) {
-        setSyncStatus('Rodinný rozpočet • Pouze lokální uložení (doplň FIREBASE_CONFIG)');
-        return;
-      }
-
       try {
         const snap = await getDoc(budgetDocRef);
         if (!snap.exists()) {
@@ -3257,7 +3241,8 @@
           st.finalBalance
         ]);
       });
-      const csv = '\uFEFF' + rows.map(r => r.join(';')).join('\n');
+      const csv = '﻿' + rows.map(r => r.join(';')).join('
+');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
       a.download = 'Rozpocet_Skorepovi_Prehled.csv';
